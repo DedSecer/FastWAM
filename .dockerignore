@@ -1,0 +1,22 @@
+# Keep the docker build context small: only what the image needs.
+# NOTE: checkpoints/ and data/walker_teleop_wam/ must NOT be ignored here
+# (unlike .gitignore) because they are COPY'd into the image.
+
+.git
+.gitignore
+runs
+outputs
+evaluate_results
+.deepspeed*
+apex
+assets
+volc
+tests
+third_party/RoboTwin
+data/*
+!data/walker_teleop_wam
+**/__pycache__
+**/*.pyc
+*.md
+!README.md
+scripts/docker/README.md
