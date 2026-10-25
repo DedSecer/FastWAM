@@ -45,7 +45,7 @@ ENV DIFFSYNTH_MODEL_BASE_PATH=/workspace/FastWAM/checkpoints
 ENV PYTHONUNBUFFERED=1
 
 # ---- sanity check at build time: model components + dataset readable ----
-RUN python -c "import fastwam, torch, pyarrow, av; print('fastwam ok, torch', torch.__version__, 'cuda', torch.cuda.is_available())" && \
+RUN python -c "import fastwam, torch, pyarrow, av, numpy, cv2; print('fastwam ok, torch', torch.__version__, 'cuda', torch.cuda.is_available(), 'numpy', numpy.__version__, 'opencv', cv2.__version__)" && \
     python -c "import glob, json; assert len(glob.glob('checkpoints/Wan-AI/Wan2.2-TI2V-5B/diffusion_pytorch_model*.safetensors')) > 0, 'missing Wan2.2 DiT weights'; assert len(glob.glob('data/walker_teleop_wam/data/chunk-*/*.parquet')) > 0, 'missing walker dataset'; print('weights + dataset ok')"
 
 # entrypoint: ./scripts/docker/train_walker.sh <num_gpus> [extra hydra overrides...]

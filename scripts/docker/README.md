@@ -59,11 +59,11 @@ docker run --gpus all --shm-size=64g --name fastwam_train \
   -v /data/train_outputs:/workspace/FastWAM/runs \
   fastwam-walker:latest 8
 
-# 单卡（约需 >=48GB 显存；24GB 的 Quadro RTX 6000 跑不动，batch 需大幅调小并开梯度累积）
+# 单卡（建议使用大显存 GPU；24GB Quadro RTX 6000 在 ZeRO-1 优化器初始化时已出现 OOM，减小 batch 或增加梯度累积不能解决该阶段的显存不足）
 docker run --gpus all --shm-size=32g \
   -v /data/train_outputs:/workspace/FastWAM/runs \
   fastwam-walker:latest 1 \
-  batch_size=2 gradient_accumulation_steps=8 model.mot_checkpoint_mixed_attn=true
+  batch_size=2 gradient_accumulation_steps=8
 ```
 
 说明：
@@ -89,6 +89,6 @@ docker run --gpus all --shm-size=64g \
 | `batch_size=N` | 每卡 batch |
 | `num_epochs=N` | epoch 数（walker 数据集小，默认 20） |
 | `model.compile_training_denoise=true` | 编译降噪核，提速约 10% |
-| `model.mot_checkpoint_mixed_attn=true` | 激活 gradient checkpointing，省显存 |
+| `model.mot_checkpoint_mixed_attn` | 当前 MoT 实现不支持开启，保持默认 `false` |
 | `learning_rate=X` | 学习率 |
 | `wandb.enabled=true` `wandb.mode=online` | 开启 wandb 记录 |

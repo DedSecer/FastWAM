@@ -80,7 +80,7 @@ val:
   camera_key: null
   val_set_proportion: 0.01
   is_training_set: false
-  pretrained_norm_stats: ./runs/walker_uncond_1cam224_1e-4/dataset_stats.json
+  pretrained_norm_stats: null # 由运行时复用训练集统计文件
   skip_padding_as_possible: false
   concat_multi_camera: null
   processor:
