@@ -1,6 +1,5 @@
 # Keep the docker build context small: only what the image needs.
-# NOTE: checkpoints/ and data/walker_teleop_wam/ must NOT be ignored here
-# (unlike .gitignore) because they are COPY'd into the image.
+# The walker dataset is mounted at runtime and is not part of the image.
 
 .git
 .gitignore
@@ -14,7 +13,6 @@ volc
 tests
 third_party/RoboTwin
 data/*
-!data/walker_teleop_wam
 **/__pycache__
 **/*.pyc
 *.md

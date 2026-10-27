@@ -27,9 +27,14 @@ fi
 if [[ ! -d data/text_embeds_cache/walker ]] || [[ -z "$(ls -A data/text_embeds_cache/walker 2>/dev/null)" ]]; then
   echo "[entrypoint] precomputing text embeds..."
   if [[ "${NPROC}" -gt 1 ]]; then
-    torchrun --standalone --nproc_per_node="${NPROC}" scripts/precompute_text_embeds.py task=walker_uncond_1cam224_1e-4
+    torchrun --standalone --nproc_per_node="${NPROC}" \
+      scripts/precompute_text_embeds.py \
+      task=walker_uncond_1cam224_1e-4 \
+      hydra/job_logging=disabled
   else
-    python scripts/precompute_text_embeds.py task=walker_uncond_1cam224_1e-4
+    python scripts/precompute_text_embeds.py \
+      task=walker_uncond_1cam224_1e-4 \
+      hydra/job_logging=disabled
   fi
 else
   echo "[entrypoint] text embed cache exists, skipping"
