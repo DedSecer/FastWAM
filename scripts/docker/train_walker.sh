@@ -38,5 +38,5 @@ bash scripts/docker/prepare_walker.sh "${NPROC}"
 
 # Train (DeepSpeed ZeRO-1)
 echo "[entrypoint] starting training..."
-bash scripts/train_zero1.sh "${NPROC}" task=walker_uncond_1cam224_1e-4 "$@"
+bash scripts/train_zero1.sh "${NPROC}" task=walker_uncond_1cam224_1e-4 hydra/job_logging=disabled "$@"
 echo "[entrypoint] training finished at $(date '+%F %T')"

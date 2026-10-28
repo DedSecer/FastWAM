@@ -11,7 +11,7 @@
 set -euo pipefail
 
 # Adjust these paths for the target cluster.
-IMAGE="${IMAGE:-/data-sl/sl20230172/locoman/fastwam-walker-v0.1.sif}"
+IMAGE="${IMAGE:-/data-sl/sl20230172/locoman/fastwam-walker-v0.3.sif}"
 DATA="${DATA:-/data-sl/sl20230172/locoman/datasets/walker_teleop_wam}"
 OUTPUT="${OUTPUT:-/data-sl/sl20230172/locoman/fastwam-runs}"
 CACHE="${CACHE:-/data-sl/sl20230172/locoman/fastwam-text-cache}"
@@ -29,4 +29,5 @@ srun --ntasks=1 \
   bash /workspace/FastWAM/scripts/docker/train_walker.sh 1 \
   batch_size=1 \
   gradient_accumulation_steps=1 \
-  num_epochs=1
+  num_epochs=1 \
+  hydra/job_logging=disabled

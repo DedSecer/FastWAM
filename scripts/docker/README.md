@@ -80,7 +80,7 @@ docker run --gpus all --shm-size=32g \
 - 额外的 hydra override 直接跟在 GPU 数后面（如上例 `batch_size=2`）。
 - 首次训练 `pretrained_norm_stats: null`，训练开始时会自动统计并保存 `runs/.../dataset_stats.json`；后续复训可加：
   `data.train.pretrained_norm_stats=/workspace/FastWAM/runs/<task>/<run_id>/dataset_stats.json`
-- 预计算脚本关闭了 Hydra 的额外文件日志，避免在只读镜像根目录创建 `precompute_text_embeds.log`；入口日志仍保存在 `runs/logs/`。
+- 预计算和训练入口均使用 `hydra/job_logging=disabled`，避免在只读镜像根目录创建 `precompute_text_embeds.log` 或 `train.log`；入口日志仍保存在 `runs/logs/`。Slurm 脚本也显式传入该选项，因此已包含预计算修复的旧 SIF 无需重建即可应用训练日志修复。
 
 ## 四、Slurm + Singularity 训练
 
