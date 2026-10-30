@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Walker · 推理检查台</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header><div><p class="eyebrow">FASTWAM / OFFLINE INSPECTION</p><h1>Walker 推理检查台</h1><p class="muted">从真实输入到动作目标，检查模型学到了什么。</p></div><div class="connection"><span id="status">正在读取数据…</span><label>样本 <select id="sample-select" disabled></select></label></div></header>
+  <div id="error" role="alert" hidden></div>
+  <main>
+    <section class="banner">仅离线运动学回放 · 不连接机器人 · 骨盆固定，底座指令不积分成轨迹 · 手指指令未标定，不驱动手指 · 验证样本与训练集重叠</section>
+    <section class="input-grid">
+      <article class="card"><div class="section-title"><h2>实际推理输入</h2><span class="tag">首帧 + 初始状态 + 文本</span></div><img id="input-image" alt="模型实际使用的首帧图像"><p id="prompt" class="prompt"></p></article>
+      <article class="card"><h2>模型与误差</h2><div id="summary" class="metrics"></div><div id="context" class="muted small"></div><p class="small muted">输出为 32 步 × 48 维动作目标。总体误差混合了不同物理量，不能直接视为关节角误差或安全证明。</p><details class="small muted"><summary>数据解释与回放边界</summary><div id="warnings"></div></details></article>
+      <article class="card"><div class="section-title"><h2>数据集参考帧</h2><span id="reference-label" class="tag"></span></div><img id="reference-image" alt="数据集中后续的参考图像"><p class="small muted">未来参考帧不是推理输入，也不是模型生成视频；按源数据帧 0、4、…、32 对齐。</p><label>查看参考帧 <input id="reference-slider" type="range" min="0" max="8" value="0"></label></article>
+    </section>
+    <section class="card playback"><div class="section-title"><div><h2>机器人关节回放</h2><p class="small muted">30 个身体关节按名称映射。三个视图相机同步；拖动旋转，滚轮缩放。模型原始越限目标不会被静默夹紧。</p></div><span id="model-progress" class="tag">加载 URDF…</span></div><div class="robot-grid"><div><h3>记录状态 <span class="tag">恢复的观测</span></h3><div class="viewport" id="robot-state"></div></div><div><h3>真实动作目标 <span class="tag">数据集</span></h3><div class="viewport" id="robot-truth"></div></div><div><h3>预测动作目标 <span class="tag orange">模型输出</span></h3><div class="viewport" id="robot-prediction"></div></div></div>
+      <div class="transport"><button id="previous" disabled aria-label="上一步">上一步</button><button id="play" disabled>播放</button><button id="next" disabled>下一步</button><button id="reset" disabled>回到起点</button><label>速度 <select id="speed"><option value="0.25">0.25×</option><option value="0.5" selected>0.5×</option><option value="1">1×</option><option value="2">2×</option></select></label><label><input id="follow-state" type="checkbox"> 左视图跟随后续记录状态</label><output id="time-label">0 / 31</output></div><input id="timeline" type="range" min="0" max="31" value="0" disabled aria-label="动作时间轴"><p id="limit-warning" class="small"></p>
+    </section>
+    <section class="analysis-grid"><article class="card"><div class="section-title"><h2>48 维动作 · 预测与真实</h2><select id="action-select" aria-label="动作维度"></select></div><div class="legend"><span class="truth">真实动作</span><span class="pred">预测动作</span><span class="cursor">当前时刻</span></div><canvas id="chart" aria-label="动作预测曲线"></canvas><p id="action-detail" class="small"></p><p class="small muted">身体目标 action[6:36] → URDF（弧度）；底座 action[0:6] 和手部 action[36:48] 仅展示指令。点击曲线可跳转时间。</p><div class="table-wrap"><table><thead><tr><th>动作通道</th><th>预测</th><th>真实</th><th>绝对误差</th></tr></thead><tbody id="actions-table"></tbody></table></div></article>
+    <article class="card"><h2>初始 65 维机器人状态</h2><p class="small muted">模型仅接收该样本起点的状态。恢复值使用本次训练统计；处于 ±5 裁剪边界的通道仅能近似恢复。</p><div class="table-wrap state-table"><table><thead><tr><th>状态通道</th><th>归一化输入</th><th>恢复值</th></tr></thead><tbody id="states-table"></tbody></table></div><p id="padding" class="small muted"></p></article></section>
+    <footer>运动学目标回放不是动力学仿真，不代表站稳、无碰撞或任务成功。所有数据与模型资源由本机提供，无在线推理。</footer>
+  </main>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

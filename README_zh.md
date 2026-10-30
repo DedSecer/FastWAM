@@ -403,6 +403,39 @@ libero_uncond_2cam224_1e-4
 robotwin_uncond_3cam_384_1e-4
 ```
 
+## Walker 离线动作可视化
+
+本地查看已保存的 Walker 推理输入、48 维预测/真实动作曲线和 URDF 三维关节回放。页面读取已有离线评估结果，不加载训练 checkpoint、不执行 GPU 模型推理，也不向机器人发送指令；三维渲染由浏览器 WebGL 完成。
+
+使用 Node.js 18 或更新版本打包前端（运行页面时无需访问 CDN）：
+
+```bash
+npm --prefix web/walker_viewer ci
+npm --prefix web/walker_viewer run build
+```
+
+在安装了 PyTorch、NumPy、Pillow 和 PyYAML 的 Python 环境中启动：
+
+```bash
+python scripts/serve_walker_viewer.py \
+  --run-dir /data/fastwam-runs/2026-10-28_08-45-25 \
+  --conversion data/walker_teleop_wam/meta/conversion.json \
+  --urdf ~/Repo/WholeBodyControl-PolicyTraining/assets/walker/urdf/walker_tienkung_ei.urdf \
+  --port 8765
+```
+
+浏览器打开 <http://127.0.0.1:8765>。服务默认仅监听本机，模型网格直接从 `--urdf` 所在目录读取，不复制进仓库。结果目录需包含 `config.yaml`、`dataset_stats.json`，以及 `offline-action-eval/` 内的 `inputs.pt`、`metrics.json` 和 `actions_*.npz`；这些是离线动作评估产物，不是训练过程默认导出的文件。输入包以 `weights_only=True` 加载，只使用自己生成或可信的文件。
+
+页面支持样本切换、32 步时间轴、输入首帧/未来参考帧、65 维初始状态、48 维动作曲线，以及记录状态/真实动作目标/预测动作目标三个同步三维视图。身体动作 `action[6:36]` 按转换元数据的 30 个关节名字映射，状态使用 `state[0:30]`。骨盆固定；底座速度/姿态指令不积分成世界运动，手部缺少标定，不驱动手指。URDF 越限目标会提示而不会静默夹紧。记录状态由训练归一化统计恢复，处于裁剪边界的值不能精确恢复。
+
+**注意：这是运动学目标回放，不是动力学仿真，不验证站稳、碰撞、力矩限制或任务成功。当前示例样本来自训练集中包含的 episode，不能作为独立测试集上的泛化证据。**
+
+数据适配及接口安全测试：
+
+```bash
+python -m unittest discover -s tests -p test_walker_viewer.py -v
+```
+
 ## 致谢
 
 本仓库中的 RoboTwin 评测代码基于官方 [RoboTwin 仓库](https://github.com/RoboTwin-Platform/RoboTwin) 适配而来。感谢 RoboTwin 团队公开其代码仓库和相关 assets。

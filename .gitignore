@@ -11,7 +11,9 @@ evaluate_results/
 .deepspeed*
 
 volc/
-tests/
+/tests/*
+!/tests/test_walker_viewer.py
+/web/walker_viewer/node_modules/
 
 # ai coding
 .codex/
