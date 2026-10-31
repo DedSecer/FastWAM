@@ -1,0 +1,5 @@
+# Install into the robot's ROS 2 Python environment, not the training environment.
+numpy>=1.24,<3
+Pillow>=10
+PyYAML>=6
+websockets>=14,<16

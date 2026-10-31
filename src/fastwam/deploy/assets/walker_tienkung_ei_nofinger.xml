@@ -1,0 +1,56 @@
+<!-- Kinematic-only extraction of LocoManip-WAM's converter Walker MJCF.
+     All body positions/quaternions and hinge axes on wrist chains are unchanged.
+     Leg/head branches do not affect pelvis-relative wrist FK. No meshes needed. -->
+<mujoco model="walker_wrist_fk">
+  <compiler angle="radian"/>
+  <worldbody>
+    <body name="pelvis" pos="0 0 1.0">
+      <freejoint name="root"/>
+      <body name="waist_yaw_link">
+        <joint name="waist_yaw_joint" axis="0 0 1"/>
+        <body name="shoulder_pitch_l_link" pos="0 0.14034 0.37677" quat="0.999048 0.0436192 0 0">
+          <joint name="shoulder_pitch_l_joint" axis="0 1 0"/>
+          <body name="shoulder_roll_l_link" pos="0 0.073 0">
+            <joint name="shoulder_roll_l_joint" axis="1 0 0"/>
+            <body name="shoulder_yaw_l_link" pos="0 0 -0.013">
+              <joint name="shoulder_yaw_l_joint" axis="0 0 1"/>
+              <body name="elbow_pitch_l_link" pos="0.019998 0 -0.15">
+                <joint name="elbow_pitch_l_joint" axis="0 1 0"/>
+                <body name="elbow_yaw_l_link" pos="-0.02 0 -0.0543">
+                  <joint name="elbow_yaw_l_joint" axis="0 0 1"/>
+                  <body name="wrist_pitch_l_link" pos="0 0.002 -0.1887">
+                    <joint name="wrist_pitch_l_joint" axis="0 1 0"/>
+                    <body name="wrist_roll_l_link" pos="5.0485e-05 0 -0.02">
+                      <joint name="wrist_roll_l_joint" axis="1 0 0"/>
+                    </body>
+                  </body>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+        <body name="shoulder_pitch_r_link" pos="0 -0.14034 0.37677" quat="0.999048 -0.0436192 0 0">
+          <joint name="shoulder_pitch_r_joint" axis="0 1 0"/>
+          <body name="shoulder_roll_r_link" pos="0 -0.073 0">
+            <joint name="shoulder_roll_r_joint" axis="1 0 0"/>
+            <body name="shoulder_yaw_r_link" pos="0 0 -0.013">
+              <joint name="shoulder_yaw_r_joint" axis="0 0 1"/>
+              <body name="elbow_pitch_r_link" pos="0.020003 0 -0.15">
+                <joint name="elbow_pitch_r_joint" axis="0 1 0"/>
+                <body name="elbow_yaw_r_link" pos="-0.02 0 -0.0543">
+                  <joint name="elbow_yaw_r_joint" axis="0 0 1"/>
+                  <body name="wrist_pitch_r_link" pos="0 -0.002 -0.1887">
+                    <joint name="wrist_pitch_r_joint" axis="0 1 0"/>
+                    <body name="wrist_roll_r_link" pos="5.0485e-05 0 -0.02">
+                      <joint name="wrist_roll_r_joint" axis="1 0 0"/>
+                    </body>
+                  </body>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+</mujoco>

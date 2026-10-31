@@ -13,6 +13,10 @@ evaluate_results/
 volc/
 /tests/*
 !/tests/test_walker_viewer.py
+!/tests/test_walker_transport.py
+!/tests/test_walker_policy.py
+!/tests/test_walker_bridge.py
+!/src/fastwam/deploy/assets/
 /web/walker_viewer/node_modules/
 
 # ai coding
@@ -35,6 +39,7 @@ volc/
 *.bin
 *.pickle
 *.txt
+!/scripts/requirements-walker-client.txt
 
 # Other uncheckable file types
 *.zip
