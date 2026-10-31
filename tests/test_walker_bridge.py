@@ -336,6 +336,112 @@ def mock_ros(monkeypatch):
     return publishers
 
 
+def test_telemetry_before_policy_masks_missing_feedback(monkeypatch):
+    mock_ros(monkeypatch)
+    bridge = WalkerMimicBridge(argument_parser().parse_args(["--prompt", "test task"]), clock=lambda: 1.)
+    before = (bridge.control.generation, bridge.control.reset_required, bridge.control.hold)
+    snapshot = bridge.telemetry_snapshot()
+    measured = snapshot["streams"]["measured"]
+    assert measured["q_valid"] == [False] * 30
+    assert measured["q_age_s"] == [None] * 30
+    assert measured["left_hand_valid"] == [False] * 6
+    assert snapshot["bridge"]["imu_rpy"] is None
+    assert snapshot["bridge"]["published"] == 0
+    assert not snapshot["streams"]["published"]["valid"]
+    assert snapshot["streams"]["published"]["action"] is None
+    assert before == (bridge.control.generation, bridge.control.reset_required, bridge.control.hold)
+    # Monitor may be called before control health has ever been evaluated.
+    fill(bridge.feedback, 1.)
+    snapshot = bridge.telemetry_snapshot()
+    assert all(snapshot["streams"]["measured"]["q_valid"])
+    assert snapshot["bridge"]["mode"] is None
+    assert bridge.control.hold is None
+
+
+def test_telemetry_is_detached_and_ages_feedback(monkeypatch):
+    mock_ros(monkeypatch)
+    now = [1.]
+    bridge = WalkerMimicBridge(argument_parser().parse_args(["--prompt", "test task"]), clock=lambda: now[0])
+    fill(bridge.feedback, 1.)
+    snapshot = bridge.telemetry_snapshot()
+    snapshot["streams"]["measured"]["q"][0] = 99.
+    assert bridge.feedback.joints[0] == 0.
+    now[0] = 1.3
+    snapshot = bridge.telemetry_snapshot()
+    assert not any(snapshot["streams"]["measured"]["q_valid"])
+    assert not any(snapshot["streams"]["measured"]["right_hand_valid"])
+    assert snapshot["bridge"]["imu_rpy"] is None
+    assert snapshot["bridge"]["feedback_age_s"]["image"] == pytest.approx(0.3)
+    # Snapshot must be strict JSON, with no inf stamps from missing streams.
+    json.dumps(snapshot, allow_nan=False)
+    from fastwam.deploy.live_viewer import validate_telemetry
+    validate_telemetry(snapshot["bridge"], snapshot["streams"])
+
+
+def test_telemetry_invalid_group_revokes_last_good_joints(monkeypatch):
+    mock_ros(monkeypatch)
+    bridge = WalkerMimicBridge(argument_parser().parse_args(["--prompt", "test task"]), clock=lambda: 1.)
+    fill(bridge.feedback, 1.)
+    assert bridge.telemetry_snapshot()["streams"]["measured"]["valid"]
+    # A malformed leg message invalidates the group, not its old numeric slots.
+    bridge._on_status(NS(status=[NS(name="999", pos=0.)]), "leg")
+    snapshot = bridge.telemetry_snapshot()
+    measured = snapshot["streams"]["measured"]
+    assert not measured["valid"]
+    assert snapshot["bridge"]["feedback_age_s"]["leg"] is None
+    leg_indices = [bridge.layout.index_by_can[can_id] for can_id in GROUP_IDS["leg"]]
+    assert all(not measured["q_valid"][index] and measured["q_age_s"][index] is None for index in leg_indices)
+    assert all(measured["q_valid"][index] for index in range(30) if index not in leg_indices)
+    assert bridge.control.reset_required
+
+
+def test_telemetry_distinguishes_dry_run_reference_and_target(monkeypatch):
+    mock_ros(monkeypatch)
+    now = [1.]
+    bridge = WalkerMimicBridge(argument_parser().parse_args(["--prompt", "test task"]), clock=lambda: now[0])
+    fill(bridge.feedback, 1.)
+    bridge.control.set_mode(2)
+    bridge.control.update_health(bridge.feedback, 1.)
+    bridge.control.finish_reset(bridge.control.reset_token())
+    token = bridge.control.begin_request(1.)
+    action = np.ones(48)
+    assert bridge.control.accept(token, action, 1.)
+    bridge.accepted += 1
+    sampled = bridge.publish_tick()
+    snapshot = bridge.telemetry_snapshot()
+    assert snapshot["streams"]["model_target"]["action"] == action.tolist()
+    assert snapshot["streams"]["sampled"]["action"] == sampled.tolist()
+    assert snapshot["streams"]["sampled"]["valid"]
+    assert snapshot["streams"]["sampled"]["action"] != action.tolist()  # Ramp remains unchanged.
+    assert snapshot["streams"]["published"]["action"] is None
+    assert snapshot["bridge"]["published"] == 0
+    now[0] = 2.
+    snapshot = bridge.telemetry_snapshot()
+    assert not snapshot["streams"]["model_target"]["valid"]
+    assert not snapshot["streams"]["sampled"]["valid"]
+
+
+def test_monitor_failure_never_faults_control(monkeypatch):
+    from fastwam.deploy import telemetry
+    mock_ros(monkeypatch)
+    bridge = WalkerMimicBridge(argument_parser().parse_args(["--prompt", "test task"]), clock=lambda: 1.)
+    fill(bridge.feedback, 1.)
+    bridge.control.set_mode(2)
+    bridge.control.update_health(bridge.feedback, 1.)
+    before = (bridge.control.generation, bridge.control.reason, bridge.control.ready)
+    class FailingSender:
+        def __init__(self, **kwargs):
+            assert kwargs["source"] == bridge.telemetry_source
+            assert kwargs["sample"]()["bridge"]["mode"] == 2
+        def run(self):
+            raise OSError("monitor unavailable")
+    monkeypatch.setattr(telemetry, "TelemetrySender", FailingSender)
+    with pytest.raises(OSError):
+        bridge.telemetry_loop()
+    assert before == (bridge.control.generation, bridge.control.reason, bridge.control.ready)
+    assert bridge.publish_tick() is not None
+
+
 def test_dry_run_constructs_no_control_publishers(monkeypatch):
     publishers = mock_ros(monkeypatch)
     args = argument_parser().parse_args(["--prompt", "test task"])
@@ -368,6 +474,30 @@ def test_execute_publisher_topics_and_payload(monkeypatch, layout, tmp_path, han
         assert publishers[1].messages[0].name == list("123456")
         np.testing.assert_allclose(publishers[1].messages[0].position, action[36:42])
         np.testing.assert_allclose(publishers[2].messages[0].position, action[42:48])
+    published = bridge.telemetry_snapshot()["streams"]["published"]
+    np.testing.assert_allclose(published["action"], action)
+    assert published["valid"] and published["hands_published"] == hands_enabled
+    # A failed next motion send must not be recorded as submitted.
+    def fail_send(msg):
+        raise RuntimeError("ROS publisher failed")
+    publishers[0].publish = fail_send
+    with pytest.raises(RuntimeError):
+        bridge.publish_action(action + 1.)
+    published = bridge.telemetry_snapshot()["streams"]["published"]
+    np.testing.assert_allclose(published["action"], action)
+    assert published["sample_seq"] == 1
+    if hands_enabled:
+        # Body submission still happened even if a subsequent hand send fails.
+        publishers[0].publish = lambda msg: publishers[0].messages.append(msg)
+        publishers[2].publish = fail_send
+        with pytest.raises(RuntimeError):
+            bridge.publish_action(action + 0.1)
+        snapshot = bridge.telemetry_snapshot()
+        published = snapshot["streams"]["published"]
+        np.testing.assert_allclose(published["action"], action + 0.1)
+        assert published["sample_seq"] == 2
+        assert not published["hands_published"]
+        assert snapshot["bridge"]["published"] == 2
 
 
 def test_returning_callback_detects_gap_before_refresh(monkeypatch):

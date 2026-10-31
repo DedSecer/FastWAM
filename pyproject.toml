@@ -49,4 +49,4 @@ where = ["src"]
 include = ["fastwam*"]
 
 [tool.setuptools.package-data]
-"fastwam.deploy" = ["assets/*.xml"]
+"fastwam.deploy" = ["assets/*.xml", "viewer_static/index.html", "viewer_static/app.js", "viewer_static/styles.css"]

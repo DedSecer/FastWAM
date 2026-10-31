@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Walker · 实时推理观察</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="page-header">
+    <div><p class="eyebrow">FASTWAM / 只读遥测</p><h1>Walker 实时推理观察</h1><p class="muted">观察输入、目标与反馈，不发送控制指令。</p></div>
+    <div class="header-controls"><span id="connection" role="status">正在连接本机遥测…</span><label>外观 <select id="theme"><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label><button id="pause" type="button" aria-pressed="false">暂停刷新</button></div>
+  </header>
+  <main>
+    <aside class="notice">已发布参考 ≠ 机器人实际执行。dry-run 仅计算参考，不代表发布。骨盆固定，不积分全局位移，不驱动未标定手指。</aside>
+    <p id="network-error" role="alert" class="error" hidden></p>
+    <section class="card" aria-labelledby="status-heading">
+      <div class="section-title"><h2 id="status-heading">当前推理</h2><span id="inference-status" class="tag">等待数据</span></div>
+      <dl class="context"><div><dt>Checkpoint</dt><dd id="checkpoint">—</dd></div><div><dt>任务文本</dt><dd id="prompt">—</dd></div><div><dt>观测 / 当前动作块来源</dt><dd id="observation">—</dd></div><div><dt>动作契约</dt><dd id="contract">—</dd></div></dl>
+      <div class="metrics" id="metrics"></div>
+      <p id="inference-error" class="error" hidden></p>
+    </section>
+    <div class="source-grid">
+      <section class="card" aria-labelledby="camera-heading"><div class="section-title"><h2 id="camera-heading">输入 RGB</h2><span id="camera-age" class="tag">无图像</span></div><div class="camera-box"><img id="camera" alt="最新输入观测的头部 RGB 图像" hidden><p id="camera-placeholder" class="muted">等待输入图像</p></div><p class="small muted">最新输入观测，不是生成视频；可能晚于当前动作块来源。</p></section>
+      <section class="card" aria-labelledby="bridge-heading"><div class="section-title"><h2 id="bridge-heading">Bridge 门控与发布</h2><span id="bridge-status" class="tag">等待数据</span></div><dl class="bridge-grid" id="bridge-values"></dl><p id="bridge-reason" class="small"></p><p id="bridge-error" class="error" hidden></p></section>
+    </div>
+    <section class="card" aria-labelledby="chart-heading">
+      <div class="section-title"><div><h2 id="chart-heading">所选身体关节 · 最近 60 秒</h2><p class="small muted">真实服务端时间轴，弧度。无效或超过 2 秒未更新的数据断开，不补零、不插值缺失反馈。</p></div><label>关节 <select id="joint" aria-label="选择身体关节"></select></label></div>
+      <div class="series-controls" id="series-controls" role="group" aria-label="曲线来源选择"></div>
+      <p id="series-note" class="small muted">最多同时显示 4 条曲线；采样参考可替换任一来源。</p>
+      <div class="chart-shell"><canvas id="chart" tabindex="0" role="img" aria-label="所选关节时序曲线，方向键查看时间，Home/End 到两端" aria-describedby="chart-caption exact-values"></canvas></div>
+      <p id="chart-caption" class="small muted">悬停查看精确值；聚焦曲线后用 ← / → 或下方时间滑块查看。线型与文字辅助区分来源。</p>
+      <label class="time-control">查看时刻 <input type="range" id="inspect-time" min="0" max="1" value="1" step="0.001" disabled><output id="inspect-label">无历史数据</output></label>
+      <div id="exact-values" class="exact-values" aria-live="off"></div>
+      <details id="history-details"><summary>历史数据替代表格（所选关节）</summary><p class="small muted">最多 60 秒 / 12000 条；无效样本显示“—”，与曲线使用相同有效性掩码。</p><div class="table-wrap"><table><caption>所选关节历史精确值</caption><thead><tr><th scope="col">时间 / s</th><th scope="col">来源</th><th scope="col">关节 / rad</th></tr></thead><tbody id="history-table"></tbody></table></div></details>
+    </section>
+    <section class="card" aria-labelledby="pose-heading"><div class="section-title"><div><h2 id="pose-heading">固定骨盆姿态</h2><p class="small muted">两个独立视图比较，不叠加遮挡。仅完整且新鲜的 30 维姿态可见，缺失不拿零补足。</p></div><span id="robot-status" class="tag">未配置 URDF，其他视图仍可使用</span></div><div class="pose-grid"><div><label>左侧来源 <select id="pose-left"></select></label><p class="small" id="pose-left-status">无姿态</p><div class="viewport" id="pose-left-view" hidden></div></div><div><label>右侧来源 <select id="pose-right"></select></label><p class="small" id="pose-right-status">无姿态</p><div class="viewport" id="pose-right-view" hidden></div></div></div><p class="small muted">3D 仅运动学展示，不证明站稳、无碰撞或任务成功。鼠标拖动旋转、滚轮缩放；视图聚焦后方向键旋转、+ / − 缩放、Home 复位。</p></section>
+    <section class="card" aria-labelledby="latest-heading"><div class="section-title"><div><h2 id="latest-heading">最新通道数值</h2><p class="small muted">身体为 rad；双手与底座为契约原始单位。底座没有虚构的实测指令；手部已发布列仅在 hands_published 为真时显示。</p></div><label>通道分组 <select id="channel-group"><option value="body">身体关节（30）</option><option value="hands">双手指令（12）</option><option value="base">底座指令（6）</option></select></label></div><div class="table-wrap"><table><caption id="latest-caption">身体关节最新值</caption><thead><tr><th scope="col">通道</th><th scope="col">实测反馈</th><th scope="col">模型原始</th><th scope="col">接受后目标</th><th scope="col">已发布参考</th><th scope="col">采样参考（非发布）</th></tr></thead><tbody id="latest-table"></tbody></table></div><p id="stream-freshness" class="small muted"></p></section>
+    <footer>仅 GET 本机遥测与静态资源，无控制 WebSocket。页面隐藏时暂停请求；恢复后续接有界历史。陈旧数值保留并标记，不冒充实时反馈。</footer>
+  </main>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

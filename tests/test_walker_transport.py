@@ -63,9 +63,9 @@ class MockPolicy:
 
 
 class RunningServer:
-    def __init__(self, policy, execution_horizon=2):
+    def __init__(self, policy, execution_horizon=2, **server_kwargs):
         self.policy = policy
-        self.server = WalkerPolicyServer(policy, execution_horizon)
+        self.server = WalkerPolicyServer(policy, execution_horizon, **server_kwargs)
         self.ready = threading.Event()
         self.error = None
         self.thread = threading.Thread(target=self._thread, daemon=True)

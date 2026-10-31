@@ -2,11 +2,13 @@
   "name": "fastwam-walker-viewer",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
   "engines": {
     "node": ">=18"
   },
   "scripts": {
-    "build": "esbuild app.js --bundle --format=esm --outfile=dist/app.js && cp index.html styles.css dist/"
+    "build": "node live-build.mjs",
+    "test": "node --test live-*.test.mjs"
   },
   "dependencies": {
     "three": "0.160.0",

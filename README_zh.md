@@ -452,14 +452,16 @@ export PYTHONPATH="$PWD/src${PYTHONPATH:+:$PYTHONPATH}"
 export DIFFSYNTH_MODEL_BASE_PATH="$PWD/checkpoints"
 TASK='pick up the apple from the drawer with right hand, then place it on the cabinet.'
 
+source ~/ATOM_tk_ros2/install/setup.bash
+
 # 已有训练文本缓存可直接使用；缺失时先单独生成，避免与策略同时占用显存。
 # override_instruction 跳过 tasks.jsonl 扫描，也适用于本项目的 LeRobot v3 数据。
 python scripts/precompute_text_embeds.py task=walker_uncond_1cam224_1e-4 \
   "+override_instruction='$TASK'"
 
 python scripts/serve_walker_policy.py \
-  --run-dir /data/fastwam-runs/2026-10-28_15-14-44 \
-  --checkpoint /data/fastwam-runs/2026-10-28_15-14-44/checkpoints/weights/step_010240.pt \
+  --run-dir /mnt/data/fastwam-runs/2026-10-28_15-14-44 \
+  --checkpoint /mnt/data/fastwam-runs/2026-10-28_15-14-44/checkpoints/weights/step_010240.pt \
   --conversion-json data/walker_teleop_wam/meta/conversion.json \
   --model-base-path "$PWD/checkpoints" \
   --text-cache-dir "$PWD/data/text_embeds_cache/walker" \
@@ -482,8 +484,8 @@ export PYTHONPATH="$PWD/src${PYTHONPATH:+:$PYTHONPATH}"
 # 先 source 板卡实际 ROS 2 和机器人工作空间的 setup.bash。
 # POLICY_HOST / POLICY_PORT 指向 GPU 内网地址或 SSH 转发地址。
 python scripts/run_walker_bridge.py \
-  --conversion-json "$CONVERSION_JSON" \
-  --host "$POLICY_HOST" --port "$POLICY_PORT" \
+  --conversion-json "./conversion.json" \
+  --host "192.168.31.135" --port "8848" \
   --prompt 'pick up the apple from the drawer with right hand, then place it on the cabinet.'
 ```
 
@@ -493,8 +495,9 @@ python scripts/run_walker_bridge.py \
 
 ```bash
 --execute \
---robot-config "$ROBOT_CONFIG" \
---urdf "$ROBOT_URDF"
+--robot-config "/home/nvidia/ATOM_tk_ros2/src/tienkung_bringup/config/walker_config.yaml" \
+--urdf "/home/nvidia/WholeBodyControl-PolicyTraining/assets/walker/urdf/walker_tienkung_ei_nofinger.urdf" \
+--publish-hands
 ```
 
 `ROBOT_CONFIG` 是 `tienkung_bringup` 的实际 `walker_config.yaml`，`ROBOT_URDF` 是含30个身体关节限位的展开 URDF。两者与关节顺序、mimic36 不匹配会拒绝执行。手部输出默认关闭，需要另加 `--publish-hands`；MotionReference 的 hand/neck 数组仍留空，手部使用原独立 topic。

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import inspect
 import math
+import re
 import threading
 import uuid
 
@@ -31,12 +32,17 @@ class WalkerPolicyClient:
     """
 
     def __init__(self, host="127.0.0.1", port=8848, timeout=30.0,
-                 conversion_json=None, prompt=""):
+                 conversion_json=None, prompt="", telemetry_source=None):
         if not math.isfinite(timeout) or timeout <= 0:
             raise ValueError("timeout must be positive and finite")
         if conversion_json is None:
             raise ValueError("conversion_json is required for the layout handshake")
         self.contract = make_contract(conversion_json)
+        if telemetry_source is not None and (not isinstance(telemetry_source, str) or not re.fullmatch(r"[a-zA-Z0-9_.:-]{1,128}", telemetry_source)):
+            raise ValueError("telemetry_source must be a short source identifier")
+        self.telemetry_source = telemetry_source
+        self.viewer = None
+        self.handshake = None
         # A prompt-free client can probe/reset, but cannot predict until it is
         # given nonempty task text (either here or on an individual call).
         self.prompt = "" if prompt == "" else validate_prompt(prompt)
@@ -65,6 +71,16 @@ class WalkerPolicyClient:
             self.close()
             raise
 
+    def _ping_message(self):
+        message = {"type": "ping"}
+        if self.telemetry_source is not None:
+            message["telemetry_source"] = self.telemetry_source
+        return message
+
+    def _remember_handshake(self, reply):
+        self.handshake = dict(reply)
+        self.viewer = reply.get("viewer") if isinstance(reply.get("viewer"), dict) else None
+
     def _handshake(self):
         if self._ws is not None:
             return None
@@ -84,8 +100,9 @@ class WalkerPolicyClient:
         try:
             self._ws = connect(self.ws_url, **kwargs)
             self._ready = False
-            reply = self._exchange({"type": "ping"}, "pong")
+            reply = self._exchange(self._ping_message(), "pong")
             validate_contract(reply, self.contract)
+            self._remember_handshake(reply)
             return reply
         except BaseException:
             self.close()
@@ -96,8 +113,9 @@ class WalkerPolicyClient:
             try:
                 reply = self._handshake()
                 if reply is None:
-                    reply = self._exchange({"type": "ping"}, "pong")
+                    reply = self._exchange(self._ping_message(), "pong")
                 validate_contract(reply, self.contract)
+                self._remember_handshake(reply)
                 return reply
             except BaseException:
                 self.close()
@@ -105,6 +123,7 @@ class WalkerPolicyClient:
 
     def _reset(self):
         reply = self._exchange({"type": "reset"}, "reset_ack")
+        self.viewer = reply.get("viewer") if isinstance(reply.get("viewer"), dict) else None
         self._ready = True
         self._last_prompt = None
         self._step = 0
@@ -146,6 +165,8 @@ class WalkerPolicyClient:
     def close(self) -> None:
         with self._lock:
             socket, self._ws = self._ws, None
+            self.viewer = None
+            self.handshake = None
             self._ready = False
             self._last_prompt = None
             self._step = 0

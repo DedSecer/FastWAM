@@ -3,7 +3,8 @@
 Default is dry-run: subscriptions and policy requests, but NO control publisher
 is constructed. --execute requires the runner YAML and a local expanded URDF.
 --publish-hands is an independent opt-in; MotionReference hand/neck arrays stay
-empty. No OpenWAM, viewer, depth, cv_bridge, torch or MuJoCo dependency.
+empty. Optional telemetry runs independently of control. No OpenWAM, depth,
+cv_bridge, torch or MuJoCo dependency.
 """
 from __future__ import annotations
 
@@ -12,12 +13,13 @@ from io import BytesIO
 from pathlib import Path
 import threading
 import time
+import uuid
 
 import numpy as np
 from PIL import Image as PILImage
 
 from .walker import (
-    ActionBounds, FeedbackStore, MODEL_HZ, PUBLISH_HZ, SafetyController,
+    ActionBounds, FeedbackStore, GROUP_IDS, MODEL_HZ, PUBLISH_HZ, SafetyController,
     WalkerRobotConfig, WalkerWBCLayout, finite_vector, positive,
 )
 
@@ -124,6 +126,12 @@ class WalkerMimicBridge:
         self.last_error = ""
         self.last_request_ms = self.queue_remaining = self.inference_ms = None
         self._last_status_log = -np.inf
+        self.telemetry_source = uuid.uuid4().hex
+        self._sampled_action = self._published_action = None
+        self._sampled_at = self._published_at = None
+        self._sampled_seq = self._published_seq = 0
+        self._hands_published = False
+        self._feedback_seq = 0
         # Delay every ROS import until after argument/layout/physical-limit checks.
         import rclpy
         from bodyctrl_msgs.msg import Imu, MotorStatusMsg
@@ -191,6 +199,9 @@ class WalkerMimicBridge:
                 self._invalidate(kind)
                 self.control.fault(f"invalid {kind}: {exc}")
                 self.last_error = str(exc)
+            finally:
+                if kind in self.feedback.group_stamps or kind in self.feedback.hands:
+                    self._feedback_seq += 1
 
     def _on_status(self, msg, group):
         self._receive(msg, group, lambda now: self.feedback.ingest_joints(
@@ -234,6 +245,11 @@ class WalkerMimicBridge:
         msg.body_mimic = self.layout.to_mimic(action).tolist()
         msg.left_hand, msg.right_hand, msg.neck = [], [], []
         self.motion_pub.publish(msg)
+        # Record only a successful ROS send, never the model response or dry-run.
+        self._published_action = action
+        self._published_at = self.clock()
+        self._published_seq += 1
+        self._hands_published = False
         if self.args.publish_hands:
             for side, hand in zip(("left", "right"), self.layout.hands(action)):
                 hand_msg = self._JointState()
@@ -241,6 +257,7 @@ class WalkerMimicBridge:
                 hand_msg.name = [str(i) for i in range(1, 7)]
                 hand_msg.position = hand.tolist()
                 self.hand_pub[side].publish(hand_msg)
+            self._hands_published = True
         self.published += 1
 
     def publish_tick(self):
@@ -254,6 +271,9 @@ class WalkerMimicBridge:
                 self.last_error = str(exc)
             action = self.control.sample(now)
             if action is not None:
+                self._sampled_action = action
+                self._sampled_at = now
+                self._sampled_seq += 1
                 self.publish_action(action)
             return action
 
@@ -278,7 +298,99 @@ class WalkerMimicBridge:
         else:
             factory = self.client_factory
         return factory(host=self.args.host, port=self.args.port, timeout=self.args.request_timeout_s,
-                       conversion_json=self.args.conversion_json, prompt=self.args.prompt)
+                       conversion_json=self.args.conversion_json, prompt=self.args.prompt,
+                       telemetry_source=self.telemetry_source)
+
+    def telemetry_snapshot(self):
+        """Copy bounded state under the lock; format only in the monitor thread.
+
+        This is observational: never call update_health/sample/FK here. Missing
+        feedback remains masked, including before POLICY or the first request.
+        """
+        now = self.clock()
+        with self.lock:
+            feedback, control = self.feedback, self.control
+            joints, joint_stamps = feedback.joints.copy(), feedback.joint_stamps.copy()
+            hands = {side: value.copy() for side, value in feedback.hands.items()}
+            hand_stamps = {side: value.copy() for side, value in feedback.hand_stamps.items()}
+            stamps = {**feedback.group_stamps, "imu": feedback.imu_stamp, "image": feedback.image_stamp}
+            imu_rpy, imu_omega = feedback.rpy.copy(), feedback.omega.copy()
+            measured_seq = self._feedback_seq
+            target = None if control.target is None else control.target.copy()
+            target_at, target_seq = control.accepted_at, self.accepted
+            sampled = None if self._sampled_action is None else self._sampled_action.copy()
+            published = None if self._published_action is None else self._published_action.copy()
+            sampled_at, published_at = self._sampled_at, self._published_at
+            sampled_seq, published_seq = self._sampled_seq, self._published_seq
+            hands_published = self._hands_published
+            reason = control.reason
+            if control.ready:
+                if control.reset_required:
+                    reason = "waiting for server reset"
+                elif control.target is not None and now - control.accepted_at > control.max_stale:
+                    reason = "holding: model target stale"
+                elif control.inflight is not None:
+                    reason = "waiting for inference (publisher independent)"
+                elif control.target is None:
+                    reason = "waiting for first target"
+            bridge = dict(execute=self.args.execute, publish_hands=self.args.publish_hands,
+                          mode=control.mode, ready=control.ready, reason=reason, error=self.last_error,
+                          accepted=self.accepted, rejected=self.rejected, published=self._published_seq,
+                          clipped=control.clipped_actions, last_request_ms=self.last_request_ms,
+                          queue_remaining=self.queue_remaining, inference_ms=self.inference_ms,
+                          reset_required=control.reset_required, inflight=control.inflight is not None,
+                          state_timeout_s=self.args.state_timeout_s, max_stale_s=control.max_stale)
+        def age(stamp):
+            return float(max(0., now - stamp)) if stamp is not None and np.isfinite(stamp) else None
+
+        joint_ages = [age(stamp) for stamp in joint_stamps]
+        # Invalid group messages revoke the whole group's feedback even if an
+        # individual joint's last good value has not reached its age timeout.
+        for group, ids in GROUP_IDS.items():
+            group_age = age(stamps[group])
+            if group_age is None or group_age > self.args.state_timeout_s:
+                for can_id in ids:
+                    joint_ages[self.layout.index_by_can[can_id]] = None
+        q_valid = [value is not None and value <= self.args.state_timeout_s for value in joint_ages]
+        measured = dict(q=joints.tolist(), q_valid=q_valid, q_age_s=joint_ages,
+                        age_s=0., valid=all(q_valid), sample_seq=measured_seq)
+        ages = {name: age(stamp) for name, stamp in stamps.items()}
+        for side in ("left", "right"):
+            values = [age(stamp) for stamp in hand_stamps[side]]
+            measured[f"{side}_hand"] = hands[side].tolist()
+            measured[f"{side}_hand_age_s"] = values
+            measured[f"{side}_hand_valid"] = [value is not None and value <= self.args.state_timeout_s
+                                                for value in values]
+            ages[f"{side}_hand"] = max(values) if all(value is not None for value in values) else None
+        bridge["feedback_age_s"] = ages
+        imu_valid = ages["imu"] is not None and ages["imu"] <= self.args.state_timeout_s
+        bridge["imu_rpy"] = imu_rpy.tolist() if imu_valid else None
+        bridge["imu_omega"] = imu_omega.tolist() if imu_valid else None
+        target_age = age(target_at)
+        bridge["target_stale"] = target_age is None or target_age > bridge["max_stale_s"]
+        streams = {"measured": measured}
+        for name, action, stamp, seq in (("model_target", target, target_at, target_seq),
+                                          ("sampled", sampled, sampled_at, sampled_seq),
+                                          ("published", published, published_at, published_seq)):
+            action_age = age(stamp)
+            valid = action is not None and action_age is not None
+            if name == "model_target":
+                valid = valid and bridge["ready"] and not bridge["reset_required"] and not bridge["target_stale"]
+            else:
+                valid = valid and action_age <= 0.5
+            streams[name] = dict(q=None if action is None else action[self.layout.action["joint_position_cmd"]].tolist(),
+                                 action=None if action is None else action.tolist(),
+                                 age_s=action_age, valid=bool(valid), sample_seq=seq)
+        streams["published"]["hands_published"] = hands_published
+        return dict(bridge=bridge, streams=streams)
+
+    def telemetry_loop(self):
+        # No control requests or reset: diagnostics also work before POLICY.
+        from .telemetry import TelemetrySender
+
+        TelemetrySender(host=self.args.host, port=self.args.port,
+                        conversion_json=self.args.conversion_json, source=self.telemetry_source,
+                        sample=self.telemetry_snapshot, stop_event=self.stop).run()
 
     def log_status(self):
         """Throttled network-thread diagnostics; never log under the control lock."""
@@ -379,12 +491,14 @@ class WalkerMimicBridge:
     def run(self):
         publisher = threading.Thread(target=self.publish_loop, name="walker-publish-100hz", daemon=True)
         network = threading.Thread(target=self.network_loop, name="walker-policy-30hz", daemon=True)
+        monitor = threading.Thread(target=self.telemetry_loop, name="walker-telemetry", daemon=True)
         self.node.get_logger().info(
             f"{'EXECUTE' if self.args.execute else 'DRY RUN (no control publishers)'}: "
             "waiting for complete measured state; POLICY-gated 3s default ramp. "
             "Keep the physical E-stop ready. Exit only after a safe controller handover.")
         publisher.start()
         network.start()
+        monitor.start()
         try:
             while not self.stop.is_set() and self._rclpy.ok():
                 self._rclpy.spin_once(self.node, timeout_sec=0.02)
@@ -394,6 +508,7 @@ class WalkerMimicBridge:
             self.stop.set()
             publisher.join(timeout=2.)
             network.join(timeout=1.)
+            monitor.join(timeout=0.1)
             self.node.destroy_node()
 
 

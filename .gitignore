@@ -13,6 +13,7 @@ evaluate_results/
 volc/
 /tests/*
 !/tests/test_walker_viewer.py
+!/tests/test_walker_live_viewer.py
 !/tests/test_walker_transport.py
 !/tests/test_walker_policy.py
 !/tests/test_walker_bridge.py
