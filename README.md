@@ -418,32 +418,6 @@ libero_uncond_2cam224_1e-4
 robotwin_uncond_3cam_384_1e-4
 ```
 
-## Walker remote deployment
-
-FastWAM now includes a GPU WebSocket policy server and a lightweight ROS 2 Walker
-bridge. The robot sends head RGB and complete physical state65; the server returns
-physical action48, split on the robot into mimic36 and two six-channel hand commands.
-The robot imports no PyTorch/CUDA and needs no LocoManip-WAM checkout.
-
-See the [two-machine setup and safety instructions](README_zh.md#walker-远程推理与板卡执行).
-The entrypoints are [serve_walker_policy.py](scripts/serve_walker_policy.py) and
-[run_walker_bridge.py](scripts/run_walker_bridge.py); both support `--help` without
-loading a model or starting ROS. Install the [lightweight client dependencies](scripts/requirements-walker-client.txt)
-on the robot, not the full training package.
-
-The bridge defaults to **dry-run with no control publishers**. Execution requires
-`--execute`, the actual runner configuration, and an expanded URDF with joint limits;
-hand output requires a separate `--publish-hands`. Model/network work is independent
-of the target-100Hz publisher. Faults invalidate pending results and hold posture with
-zero base translation/yaw-rate commands, but this is not a balance/collision guarantee
-or a substitute for the robot's physical E-stop. Stopping the bridge stops publication:
-hand control back to the operator first.
-
-The policy endpoint has no authentication/TLS. Keep its default loopback binding or
-use a protected, trusted robot network/SSH tunnel. One active control session is
-allowed. Current synchronous chunk generation and native PNG round-trips do not
-guarantee continuous 30Hz action supply; measure latency before hardware execution.
-
 ## Acknowledgements
 
 The RoboTwin evaluation code in this repository is adapted from the official [RoboTwin repository](https://github.com/RoboTwin-Platform/RoboTwin). We thank the RoboTwin team for releasing their codebase and assets.
